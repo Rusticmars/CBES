@@ -1,0 +1,88 @@
+#Input file for Python Transport Calculation
+#Written by Nicholas Pike
+#Will execute a Temperature sweep for transport calculation in Si
+
+#Declare commands for calculation
+tyeng 4           #Test Energy from k dot p theory
+tyengph 1         #Energy from a two band phonon model.
+tykpt 1           #grid with Monk-Pack
+tyerlax 3 2 4 5    #relaxation for electrons
+typrlax 2 2 4  #relaxation for phonons
+tycalc 2         #Temperature sweep, first correction
+plotband 1
+
+#Define parameters for Temperature sweep
+tstep 10
+tmin 4
+tmax 500
+tempscale 2
+
+#Define grid type and size
+kgrdsz 120 120 120 
+primlat diamond
+alat 5.4310 5.4310 5.4310 # in angstroms
+
+#Define sample size for transport coefficients
+lenx 0.0047
+leny 0.0047
+lenz 0.038
+elecden 5.0E19 #per cm^3
+
+#Declare electron energy parameters for Si 
+E1test 1.17 ev
+E2test 0
+Ptest 1.709E-1 1.709E-1 1.709E-1 eV
+nval 2
+egaptype 1
+
+#phonon energy parameters
+massone 4.6621E-26 #Si
+masstwo 1.2437E-26 #something like Si
+keff 0.5
+
+#Relaxation parameters for electrons
+
+#Acoustic mode scattering tyerlax 2
+#enggap
+#valpha
+longcon 7.9E10
+defeng 8.8
+#masseff
+
+#For tyerlax 4 impurity scattering
+enggap 1.17 
+valpha 4.73E-4  #ev/K 
+vbeta 640      #should be debye temperature
+eps 12.0
+masseff 0.32
+impden 3.7E14 #per cm^3
+
+#For tyerlax 5 electron-phonon scattering
+epsinf 11.5  This is a guess
+#eps
+
+#for tyerlax 8 neutral impurity scattering
+#masseff 
+neutden 3.7E1  #per cm^3
+
+#Relaxation parameters for phonons
+
+#for typrlax 2 impurity scattering
+impmass 1.99E-26 #Carbon
+ionmass 4.6621E-26 #Si
+impcon 0.01
+
+#for typrlax 3 Umklapp scattering
+debye 640
+avgmass 4.6621E-26 #Always Si
+grun 1.1
+
+#for typrlax 4 Boundary scattering
+#lenx 
+#leny
+#lenz
+
+#for typrlax 6 normal mode scattering
+#no parameters required
+
+debug no # yes if you want a lot of files to be produced

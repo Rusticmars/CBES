@@ -1,0 +1,70 @@
+#Input file for Python Transport Calculation
+#Written by Nicholas Pike
+#Will execute a Temperature sweep for transport calculation in GaAs
+
+#Declare commands for calculation
+tyeng 4        #Test Energy from k dot p theory
+tyengph 1      #Energy from a two band phonon model.
+tykpt 1        #grid with Monk-Pack
+tyerlax 1 4  #relaxation for electrons
+typrlax 2 2 3   #relaxation for phonons
+tycalc 2       #Temperature sweep, first correction
+plotband 1
+
+#Define parameters for Temperature sweep
+tstep 10 
+tmin 20
+tmax 500
+tempscale 2
+
+#Define grid type and size
+kgrdsz 90 90 90  
+primlat diamond
+alat 5.65 5.65 5.65 # in angstroms
+
+#Define sample size for transport coefficients
+lenx 5E-3
+leny 5E-3
+lenz 0.5E-3 
+elecden 1E19
+
+#Declare electron energy parameters for GaAs 
+E1test 1.52 ev
+E2test 0
+Ptest 8.48E-6 8.48E-6 8.48E-6 #should be the value of P in eVkG
+nval 2
+egaptype 1
+
+
+#Relaxation parameters for electrons
+#For tyerlax 4 impurity scattering
+enggap 1.52
+valpha 4.73E-4
+vbeta 344
+eps 12.9
+epsinf 10.92
+masseff 0.063
+impden 3.7E14 #per cm^3
+
+#For tyerlax 2 acoustic deformation scattering
+defeng 7.0
+longcon 1.2844E11
+
+
+#Relaxation parameters for phonons
+#for typrlax 2 impurity scattering
+impmass 4.6621E-26 #Si
+ionmass 1.1574E-25 #Ga
+impcon 0.01
+
+#for typrlax 3 Umklapp scattering
+debye 344
+avgmass 8.11E-26
+grun 1.23
+
+#phonon energy parameters
+massone 1.1574E-25
+masstwo 1.2437E-25
+keff 0.5
+
+debug yes

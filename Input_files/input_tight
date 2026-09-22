@@ -1,0 +1,60 @@
+#Input file for Python Transport Calculation
+#Written by Nicholas Pike
+#Will execute a Temperature sweep for transport calculation in twisted graphene
+
+#Declare commands for calculation
+tyeng 5          #tight binding model for twisted graphene
+tyengph 1        #Energy from constant energy model
+tykpt 1          #grid with Monk-Pack
+tyerlax 1 4  #relaxation for electrons
+typrlax 1 2  #relaxation for phonons
+tycalc 2        #Temperature sweep, first correction
+plotband 1
+
+#Define parameters for Temperature sweep
+tstep 10
+tmin 4
+tmax 400
+tempscale 2
+
+#Define grid type and size
+kgrdsz 180 180 1
+primlat hex
+alat 2.46 2.46 2.46 # in angstroms
+
+#Define sample size for transport coefficients
+lenx 0.0047
+leny 0.0047
+lenz 0.038
+elecden 1.11E26 #per cm^3
+
+#Declare electron energy parameters for Si 
+nval 6
+t_tb 2.7 #in eV
+tperp 0.11 #in eV
+theta 0.0680678 #in radians
+
+#phonon energy parameters
+massone 1.9944235E-26 #C
+masstwo 1.2437E-26 #something like C
+keff 0.5
+
+#Relaxation parameters for electrons
+
+#For tyerlax 4 impurity scattering
+enggap 0.001 
+valpha 4.73E-8  #ev/K 
+vbeta 2100      #should be debye temperature
+eps 18.0
+masseff 0.0033
+impden 3.7E14 #per cm^3
+
+#Relaxation parameters for phonons
+
+#for typrlax 2 impurity scattering
+impmass 1.99E-26 #Carbon
+ionmass 4.6621E-26 #Si
+impcon 0.01
+
+
+debug no

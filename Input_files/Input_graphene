@@ -1,0 +1,71 @@
+#Input file for Python Transport Calculation
+#Written by Nicholas Pike
+#Will execute a Temperature sweep for transport calculation in single layer graphene
+
+#Declare commands for calculation
+tyeng 3          #read in energy 
+tyengph 1        #Energy from two-band model
+tykpt 2          #read in k-point gird
+tyerlax 2 4 5    #relaxation for electrons
+typrlax 2 2 4    #relaxation for phonons
+tycalc 2         #Temperature sweep,first correction
+plotband 1
+
+#Define parameters for Temperature sweep
+tstep 10
+tmin 4
+tmax 400
+tempscale 2
+
+#Define grid type and size
+kgrdsz 120 120 1
+primlat hex
+alat 2.46 2.46 2.46 # in angstroms
+kptloc kpoint_abinit
+
+#Define sample size for transport coefficients
+lenx 0.0047
+leny 0.0047
+lenz 0.038
+elecden 2E25 #per cm^3
+
+#Declare electron energy parameters for Si 
+nval 2
+elecengloc E_k.dat
+readelvec 1 #read electron velocity from input
+elecvecloc V_k.dat
+
+
+#phonon energy parameters
+massone 1.9944235E-26 #C
+masstwo 1.9944235E-26 #C
+keff 0.5
+
+#Relaxation parameters for electrons
+
+#For tyerlax 4 impurity scattering
+enggap 0.001 
+valpha 4.73E-8  #ev/K 
+vbeta 2100      #should be debye temperature
+eps 18.0
+masseff 0.0033
+impden 3.7E14 #per cm^3
+
+#for tyerlax 5 Electron-Phonon Scattering
+#eps
+epsinf 17.0
+
+#Relaxation parameters for phonons
+
+#for typrlax 2 impurity scattering
+impmass Carbon #1.99E-26 #Carbon
+ionmass 2.32E-26 #Nitrogen
+impcon 0.01
+
+#for typrlax 4 boundary scattering
+#lenx
+#leny
+#lenz
+
+
+debug no
