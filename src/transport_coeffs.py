@@ -485,8 +485,6 @@ def TRANSPORT_COEFFS(vrs,command,chemT,oc0,oc1,filesin):
     kb      = sc.k
     J_to_eV = 1.0/sc.eV
     echarge = sc.elementary_charge
-    leetot  = leqtot = lqetot = lqqtot = lqpqtot = lqpetot = []
-    
     #First we will determine the type of calculation, and then determine what 
     #coefficients to calculate.
     outfile = filesin[9]
@@ -539,25 +537,64 @@ def TRANSPORT_COEFFS(vrs,command,chemT,oc0,oc1,filesin):
         #print array of onsager matrix elements
         fm.Print_out(onsagcofs,fileonscof,'w',110)
 
-        # Create empty arrays
-        kappatot   = kappazero   = np.empty(shape=(temp_array.shape[0],3,3))
-        seebecktot = seebeckzero = np.empty(shape=(temp_array.shape[0],3,3))
-        pelttot    = peltzero    = np.empty(shape=(temp_array.shape[0],3,3))
-        peltphtot  = peltphzero  = np.empty(shape=(temp_array.shape[0],3,3))
-        condtot    = condzero    = np.empty(shape=(temp_array.shape[0],3,3))
-        kappaphtot = kappaphzero = np.empty(shape=(temp_array.shape[0],3,3))
-        mobtot     = mobzero     = np.empty(shape=(temp_array.shape[0],3,3))
-        ZTtot      = ZTzero      = np.empty(shape=(temp_array.shape[0],3,3))
-        lorenztot  = lorenzzero  = np.empty(shape=(temp_array.shape[0],3,3))
-        phondrag   = mat1        = np.empty(shape=(temp_array.shape[0],3,3))
-        mat2       = mat3        = np.empty(shape=(temp_array.shape[0],3,3))
-        mat4       = leetot      = np.empty(shape=(temp_array.shape[0],3,3))
-        leqtot     = lqetot      = np.empty(shape=(temp_array.shape[0],3,3))
-        lqqtot     = lqpqtot     = np.empty(shape=(temp_array.shape[0],3,3))
-        lqpetot                  = np.empty(shape=(temp_array.shape[0],3,3))
-        
-        Lor_zero  = np.pi**2.0/3.0*(kb/echarge)**2.0        
-        
+        # Create output arrays.
+        #
+        # Every one of these MUST be its own allocation. An earlier version
+        # chained them ('kappatot = kappazero = np.empty(...)'), which binds
+        # BOTH names to the SAME array object, so each pair silently
+        # overwrote the other: '.kappa'/'.kappazero' (and every other
+        # tot/zero pair) came out byte-identical, and the aliased
+        # 'leqtot'/'lqetot' and 'lqqtot'/'lqpqtot' pairs fed the WRONG
+        # Onsager coefficient into kappa and seebeck -- the phonon heat-flux
+        # term lqpq in place of the electronic lqq, which is what produced
+        # negative electronic thermal conductivities on real (Fe) data.
+        #
+        # np.zeros rather than np.empty so a slot that never gets written
+        # reads as 0 instead of whatever happened to be in memory.
+        def _zeros_T33():
+            return np.zeros(shape=(temp_array.shape[0],3,3))
+
+        kappatot    = _zeros_T33()
+        kappazero   = _zeros_T33()
+        seebecktot  = _zeros_T33()
+        seebeckzero = _zeros_T33()
+        pelttot     = _zeros_T33()
+        peltzero    = _zeros_T33()
+        peltphtot   = _zeros_T33()
+        peltphzero  = _zeros_T33()
+        condtot     = _zeros_T33()
+        condzero    = _zeros_T33()
+        kappaphtot  = _zeros_T33()
+        kappaphzero = _zeros_T33()
+        mobtot      = _zeros_T33()
+        mobzero     = _zeros_T33()
+        ZTtot       = _zeros_T33()
+        ZTzero      = _zeros_T33()
+        lorenztot   = _zeros_T33()
+        lorenzzero  = _zeros_T33()
+        phondrag    = _zeros_T33()
+        leetot      = _zeros_T33()
+        leqtot      = _zeros_T33()
+        lqetot      = _zeros_T33()
+        lqqtot      = _zeros_T33()
+        lqpqtot     = _zeros_T33()
+        lqpetot     = _zeros_T33()
+
+        def _rdiv(a, b):
+            """
+            Matrix right-division a*b^-1, solved rather than formed as an
+            explicit inverse. Replaces 'np.multiply(a, np.linalg.inv(b))',
+            which is the ELEMENT-WISE (Hadamard) product of a with b^-1,
+            not a matrix product -- see this function's own TODO above.
+            The two agree only when both tensors are diagonal, which is why
+            the error went unnoticed on cubic materials; for anything with
+            off-diagonal transport it is simply wrong, and even in the
+            cubic case it zeroed the off-diagonal entries by construction.
+            """
+            return np.linalg.solve(b.T, a.T).T
+
+        Lor_zero  = np.pi**2.0/3.0*(kb/echarge)**2.0
+
         for i in range(temp_array.shape[0]):
             #preprocess zeroth and first order arrays by element-wise addition
             leetot[i,:,:]  = np.add(lee0[i],lee1[i])
@@ -566,35 +603,50 @@ def TRANSPORT_COEFFS(vrs,command,chemT,oc0,oc1,filesin):
             lqqtot[i,:,:]  = np.add(lqq0[i],lqq1[i])
             lqpqtot[i,:,:] = np.add(lqpq0[i],lqpq1[i])
             lqpetot[i,:,:] = np.add(lqpe0[i],lqpe1[i])
-        
-            # Calculate the thermoelectric transport coefficients to zeroth and first 
-            # order
-            kappazero[i,:,:]    = np.multiply(np.subtract(np.multiply(lee0[i],lqq0[i]),np.multiply(leq0[i],lqe0[i])),np.linalg.inv(lee0[i]))
-            kappatot[i,:,:]     = np.multiply(np.subtract(np.multiply(leetot[i],lqqtot[i]),np.multiply(leqtot[i],lqetot[i])),np.linalg.inv(leetot[i]))
-            seebeckzero[i,:,:]  = np.multiply(leq0[i],np.linalg.inv(lee0[i]))
-            seebecktot[i,:,:]   = np.multiply(leqtot[i],np.linalg.inv(leetot[i]))
-            phondrag[i,:,:]     = np.subtract(seebecktot[i],seebeckzero[i])  
-            peltzero[i,:,:]     = np.multiply(lqe0[i],np.linalg.inv(lee0[i])) 
-            pelttot[i,:,:]      = np.multiply(lqetot[i],np.linalg.inv(leetot[i]))
+
+            # Calculate the thermoelectric transport coefficients to zeroth
+            # and first order.
+            #
+            # kappa is the zero-electric-current electronic thermal
+            # conductivity, the Schur complement of the Onsager matrix:
+            #     kappa = lqq - lqe * lee^-1 * leq
+            # No explicit 1/T is applied here -- OnsagerT already divides
+            # both lqq and leq by the temperature, which supplies exactly
+            # the factor this expression needs.
+            kappazero[i,:,:]    = np.subtract(lqq0[i], _rdiv(lqe0[i],lee0[i]) @ leq0[i])
+            kappatot[i,:,:]     = np.subtract(lqqtot[i], _rdiv(lqetot[i],leetot[i]) @ leqtot[i])
+            # Seebeck S = lee^-1 * leq; Peltier Pi = lqe * lee^-1 = T*S.
+            seebeckzero[i,:,:]  = np.linalg.solve(lee0[i], leq0[i])
+            seebecktot[i,:,:]   = np.linalg.solve(leetot[i], leqtot[i])
+            phondrag[i,:,:]     = np.subtract(seebecktot[i],seebeckzero[i])
+            peltzero[i,:,:]     = _rdiv(lqe0[i],lee0[i])
+            pelttot[i,:,:]      = _rdiv(lqetot[i],leetot[i])
             peltphzero[i,:,:]   = np.zeros(shape=(3,3)) # np.divide(lqpq0,lqpe0)  division by zero error!
                                                     # Since lqpe is not defined at zeroth order
-            peltphtot[i,:,:]   = np.multiply(lqpetot[i],np.linalg.inv(leetot[i]))
+            peltphtot[i,:,:]   = _rdiv(lqpetot[i],leetot[i])
             condzero[i,:,:]    = lee0[i]
             condtot[i,:,:]     = leetot[i]
-            kappaphzero[i,:,:] = np.multiply(np.subtract(np.multiply(lee0[i],lqpq0[i]),np.multiply(leq0[i],lqpe0[i])),np.linalg.inv(lee0[i]))
-            kappaphtot[i,:,:]  = np.multiply(np.subtract(np.multiply(leetot[i],lqpqtot[i]),np.multiply(leqtot[i],lqpetot[i])),np.linalg.inv(leetot[i]))
-            mobzero[i,:,:]     = condzero[i]/(echarge*density)        
+            # Phonon thermal conductivity, same Schur-complement structure
+            # with the phonon heat-flux coefficients in the q row.
+            kappaphzero[i,:,:] = np.subtract(lqpq0[i], _rdiv(lqpe0[i],lee0[i]) @ leq0[i])
+            kappaphtot[i,:,:]  = np.subtract(lqpqtot[i], _rdiv(lqpetot[i],leetot[i]) @ leqtot[i])
+            mobzero[i,:,:]     = condzero[i]/(echarge*density)
             mobtot[i,:,:]      = condtot[i]/(echarge*density)
-            #needed to be pre-calculated
-            mat1[i,:,:]        = np.multiply(np.multiply(condzero[i],np.multiply(seebeckzero[i],seebeckzero[i])),np.linalg.inv(np.add(kappazero[i],kappaphzero[i])))
-            mat2[i,:,:]        = np.multiply(np.multiply(condtot[i],np.multiply(seebecktot[i],seebecktot[i])),np.linalg.inv(np.add(kappatot[i],kappaphtot[i])))
-            mat3[i,:,:]        = np.multiply(kappazero[i],np.linalg.inv(condzero[i]))
-            mat4[i,:,:]        = np.multiply(kappatot[i],np.linalg.inv(condtot[i]))
-            for i in range(Tstep):
-                ZTzero[i,:,:]      = mat1[i,:,:]*temp_array[i]
-                ZTtot[i,:,:]       = mat2[i,:,:]*temp_array[i]
-                lorenzzero[i,:,:]  = mat3[i,:,:]/(Lor_zero*temp_array[i])
-                lorenztot[i,:,:]   = mat4[i,:,:]/(Lor_zero*temp_array[i])
+            # ZT = sigma*S^2*T / (kappa_e + kappa_ph) and the Lorenz number
+            # normalized to the Sommerfeld value, L/L0 = (kappa/sigma)/(L0*T).
+            # Both were previously computed into shared 'mat1'..'mat4'
+            # scratch arrays inside a nested 'for i in range(Tstep)' loop
+            # that SHADOWED this loop's own index -- it re-ran the full
+            # temperature range on every outer iteration, reading
+            # uninitialised np.empty memory for every temperature the outer
+            # loop had not reached yet. Computed inline per temperature
+            # instead, which removes both the scratch arrays and the shadow.
+            ZTzero[i,:,:]      = _rdiv(condzero[i] @ seebeckzero[i] @ seebeckzero[i],
+                                       np.add(kappazero[i],kappaphzero[i]))*temp_array[i]
+            ZTtot[i,:,:]       = _rdiv(condtot[i] @ seebecktot[i] @ seebecktot[i],
+                                       np.add(kappatot[i],kappaphtot[i]))*temp_array[i]
+            lorenzzero[i,:,:]  = _rdiv(kappazero[i],condzero[i])/(Lor_zero*temp_array[i])
+            lorenztot[i,:,:]   = _rdiv(kappatot[i],condtot[i])/(Lor_zero*temp_array[i])
         
         #Now we store the data from each of the thermoelectric coefficients to each order
         filecondtot    = outfile+'.cond'
@@ -618,18 +670,35 @@ def TRANSPORT_COEFFS(vrs,command,chemT,oc0,oc1,filesin):
         filephdrag     = outfile+'.phondrag'
         filechempot    = outfile+'.chempot'
         
-        #declare arrays for thermoelectric plots         
-        kappatotpt   = kappazeropt   = np.zeros(shape=(temp_array.shape[0],7))
-        seebecktotpt = seebeckzeropt = np.zeros(shape=(temp_array.shape[0],7))
-        pelttotpt    = peltzeropt    = np.zeros(shape=(temp_array.shape[0],7))
-        peltphtotpt  = peltphzeropt  = np.zeros(shape=(temp_array.shape[0],7))
-        condtotpt    = condzeropt    = np.zeros(shape=(temp_array.shape[0],7))
-        kappaphtotpt = kappaphzeropt = np.zeros(shape=(temp_array.shape[0],7))
-        mobtotpt     = mobzeropt     = np.zeros(shape=(temp_array.shape[0],7))
-        ZTtotpt      = ZTzeropt      = np.zeros(shape=(temp_array.shape[0],7))
-        lorenztotpt  = lorenzzeropt  = np.zeros(shape=(temp_array.shape[0],7))
-        phondragpt                   = np.zeros(shape=(temp_array.shape[0],7)) 
-        chempotpt                    = np.zeros(shape=(temp_array.shape[0],2)) 
+        #declare arrays for thermoelectric plots
+        # Same rule as the tensor arrays above: one allocation per name.
+        # Chaining these ('kappatotpt = kappazeropt = np.zeros(...)') aliased
+        # each tot/zero pair, so both were written from the same buffer and
+        # the two output files ended up byte-identical regardless of what
+        # the tensors above actually held.
+        def _zeros_T7():
+            return np.zeros(shape=(temp_array.shape[0],7))
+
+        kappatotpt   = _zeros_T7()
+        kappazeropt  = _zeros_T7()
+        seebecktotpt = _zeros_T7()
+        seebeckzeropt= _zeros_T7()
+        pelttotpt    = _zeros_T7()
+        peltzeropt   = _zeros_T7()
+        peltphtotpt  = _zeros_T7()
+        peltphzeropt = _zeros_T7()
+        condtotpt    = _zeros_T7()
+        condzeropt   = _zeros_T7()
+        kappaphtotpt = _zeros_T7()
+        kappaphzeropt= _zeros_T7()
+        mobtotpt     = _zeros_T7()
+        mobzeropt    = _zeros_T7()
+        ZTtotpt      = _zeros_T7()
+        ZTzeropt     = _zeros_T7()
+        lorenztotpt  = _zeros_T7()
+        lorenzzeropt = _zeros_T7()
+        phondragpt   = _zeros_T7()
+        chempotpt                    = np.zeros(shape=(temp_array.shape[0],2))
         
         #set first column to the temperature
         kappatotpt[:,0]   = kappazeropt[:,0]   = temp_array[:]
