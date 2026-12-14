@@ -22,6 +22,18 @@ Import as: import as ic
 logfile = ''
 max_core_number = 0.0
 
+
+def get_tycalc_mode(tycalc):
+    """Return the calculation workflow selected by a tycalc value."""
+    return {
+        1: 'model',
+        2: 'model',
+        3: 'json',
+        4: 'netcdf',
+        5: 'fermi_surface',
+    }.get(tycalc)
+
+
 """
 ============ BEGIN MODULES=============
 """
@@ -267,37 +279,38 @@ def PRINT_VARCHECK(commands,vrs,filenameinput):
     Determine command[0] messages and error messages
                      Controls calculation type
     """
+    tycalc_mode = get_tycalc_mode(commands[0])
     if commands[0] == 0:
         fm.print_log(filenameinput,'warning','Program set to default value of tycalc.\n Please'\
                             'correct this.')
         print ('WARNING: Program exiting due to tycalc = 0')
         sys.exit()
         
-    elif commands[0] == 1:
+    elif tycalc_mode == 'model':
         fm.print_log(filenameinput,'','The user supplied input file contains the flag tycalc.'\
                         '\n This indicates you wish to calculate the transport'\
                         '\n coefficients as a function of temperature from model'\
                         ' calculations\n')
         
-    elif commands[0] == 3: 
+    elif tycalc_mode == 'json':
         fm.print_log(filenameinput,'','The user supplied input file contains the flag tycalc.\n '\
                                      'This indicates you wish to calculate the transport'\
                                      '\n coefficients as a function of temperature '\
                                      'from materials project.\n')
-    elif commands[0] == 4:
+    elif tycalc_mode == 'netcdf':
         fm.print_log(filenameinput,'','The user supplied input file contains the flag tycalc.\n '\
                                      'This indicates you wish to calculate the transport'\
                                      '\n coefficients as a function of temperature '\
                                      'from netcdf files.\n')
 
-    elif commands[0] == 5:
+    elif tycalc_mode == 'fermi_surface':
         fm.print_log(filenameinput,'','The user supplied input file contains the flag tycalc.\n '\
                                      'This indicates you wish to calculate the electrical'\
                                      '\n conductivity (zeroth-order Onsager coefficient only '\
                                      '-- no phonon-drag correction) from a dftcontrol '\
                                      '\nFermi_surface eigenvalue grid (.npz).\n')
 
-    elif commands[0] >=6:
+    else:
         fm.print_log(filenameinput,'warning','Program set to a value of tycalc = %s which is not accepted '\
                                'by the program.\n Please correct this.' %commands[0])
         print ('WARNING: Program exiting due to tycalc value.')

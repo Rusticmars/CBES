@@ -84,6 +84,7 @@ if __name__ == '__main__':
     calculates the coefficients based on the users choice in the input file.
     """       
     loop =True    #boolean for menu options
+    tycalc_mode = ic.get_tycalc_mode(commands[0])
     while loop:
 #_______________________CHOICE ZERO_______________________________  
         if commands[0] == 0:
@@ -92,12 +93,11 @@ if __name__ == '__main__':
             calculating or checking any input variables.
             """
             break
-#_______________________CHOICE ONE,TWO________________________________
-        elif commands[0] == 1 : #Thermoelectic coefficents of electrons
+#_______________________MODEL CALCULATION________________________________
+        elif tycalc_mode == 'model':
             """
-            If the input variable tycalc = 1 then the program determines the Onsager
-            coefficients as a function of temperature for the change in occupation 
-            from model calculations
+            tycalc 1 and 2 select the model-based temperature sweep. The first
+            correction is controlled separately by tycpl.
             """        
             # Check if the user input file contains the correct variables for this calculation.
             loop = ic.PRINT_VARCHECK(commands,vrs,filesin)        
@@ -155,7 +155,7 @@ if __name__ == '__main__':
             fm.PRINT_FOOTER(vrs,commands,filesin,nbands,qbands,totalt)
             break   
         
-        elif commands[0] == 3:
+        elif tycalc_mode == 'json':
             """
             Data read from json file and used to calculate the electronic
             thermoelectric properties.
@@ -205,7 +205,7 @@ if __name__ == '__main__':
             fm.PRINT_FOOTER(vrs,commands,filesin,nbands,qbands,totalt)
             break
             
-        elif commands[0] == 4:
+        elif tycalc_mode == 'netcdf':
             """
             Data read in from the netcdf file from abinit data is used to calculate
             the electronic and phonon thermoelectric properties.
@@ -263,7 +263,7 @@ if __name__ == '__main__':
             fm.PRINT_FOOTER(vrs,commands,filesin,nbands,qbands,totalt)
             break
 
-        elif commands[0] == 5:
+        elif tycalc_mode == 'fermi_surface':
             """
             Data read from a dftcontrol-produced Fermi_surface eigenvalue
             grid (.npz, see fsgridloc) is used to calculate the electrical
@@ -330,6 +330,6 @@ if __name__ == '__main__':
 
 #_________________________ DEFAULT OPTION________________________
         else:
-            fm.print_log(filesin,'warning','You have selected an invalid option for'\
-                                    ' tycalc.  Please try again.')
-            break 
+            fm.print_log(filesin,'warning','Unsupported tycalc value %s. Supported '\
+                                    'values are 1, 2, 3, 4, and 5.' %commands[0])
+            sys.exit(1)
