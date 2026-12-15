@@ -114,7 +114,7 @@ class AbinitElectronImportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'not a supported'):
             read_abinit_electrons(self.path)
 
-    def create_transport_grid(self, n=6):
+    def create_transport_grid(self, n=6, bands=1):
         axes = (np.arange(n) + 0.25) / n
         grid = np.stack(np.meshgrid(axes, axes, axes, indexing='ij'), axis=-1)
         kpoints = grid.reshape(-1, 3)
@@ -124,14 +124,16 @@ class AbinitElectronImportTests(unittest.TestCase):
         order = np.random.default_rng(42).permutation(n**3)
         with Dataset(str(self.path), 'w') as ds:
             for name, size in (('number_of_spinor_components', 1), ('spin', 2),
-                               ('kpt', n**3), ('band', 1), ('xyz', 3)):
+                               ('kpt', n**3), ('band', bands), ('xyz', 3)):
                 ds.createDimension(name, size)
             eig = ds.createVariable('eigenvalues', 'f8', ('spin', 'kpt', 'band'))
             eig.units = 'atomic units'
             eig[0, :, 0] = energy[order]
             eig[1, :, 0] = energy[order] + 0.0002
+            if bands == 2:
+                eig[:, :, 1] = eig[:, :, 0] + 0.005 / 27.211386245988
             ds.createVariable('reduced_coordinates_of_kpoints', 'f8', ('kpt', 'xyz'))[:] = kpoints[order]
-            ds.createVariable('number_of_states', 'i4', ('spin', 'kpt'))[:] = 1
+            ds.createVariable('number_of_states', 'i4', ('spin', 'kpt'))[:] = bands
             fermi = ds.createVariable('fermi_energy', 'f8', ())
             fermi.assignValue(0)
             ds.createVariable('kpoint_weights', 'f8', ('kpt',))[:] = 1 / n**3
@@ -146,6 +148,7 @@ class AbinitElectronImportTests(unittest.TestCase):
         commands[7:10] = [n] * 3
         commands[20] = 1
         vrs = [0.0] * 61
+        vrs[21] = 1e25
         vrs[59] = 2
         files = [''] * 14
         files[2] = str(self.path)
@@ -202,11 +205,13 @@ class AbinitElectronImportTests(unittest.TestCase):
         commands[7:10] = [5, 6, 6]
         files = [''] * 14
         files[2] = str(self.path)
+        values = [0.0] * 61
+        values[21] = 1e25
         with self.assertRaisesRegex(ValueError, 'complete uniform'):
-            input_check.READ_NETCDF('', [0] * 61, commands, files)
+            input_check.READ_NETCDF('', values, commands, files)
         commands[15] = 2
         with self.assertRaisesRegex(ValueError, 'phonon'):
-            input_check.READ_NETCDF('', [0] * 61, commands, files)
+            input_check.READ_NETCDF('', values, commands, files)
 
     def test_velocities_use_cartesian_components_for_skew_lattice(self):
         grid, _ = self.create_transport_grid()
@@ -217,6 +222,7 @@ class AbinitElectronImportTests(unittest.TestCase):
         commands[2], commands[3], commands[20] = 3, [7], 1
         commands[7:10] = [6, 6, 6]
         values = [0.0] * 61
+        values[21] = 1e25
         files = [''] * 14
         files[2] = str(self.path)
         files[8] = str(Path(self.tempdir.name) / 'reader.log')
@@ -235,16 +241,76 @@ class AbinitElectronImportTests(unittest.TestCase):
         commands[7:10] = [6, 6, 6]
         files = [''] * 14
         files[2] = str(self.path)
+        values = [0.0] * 61
+        values[21] = 1e25
         with Dataset(str(self.path), 'a') as ds:
             ds.variables['reduced_coordinates_of_kpoints'][0] = \
                 ds.variables['reduced_coordinates_of_kpoints'][1]
         with self.assertRaisesRegex(ValueError, 'duplicate'):
-            input_check.READ_NETCDF('', [0] * 61, commands, files)
+            input_check.READ_NETCDF('', values, commands, files)
         self.create_transport_grid()
         with Dataset(str(self.path), 'a') as ds:
             ds.variables['number_of_states'][1, 0] = np.ma.masked
         with self.assertRaisesRegex(ValueError, 'known, uniform band count'):
-            input_check.READ_NETCDF('', [0] * 61, commands, files)
+            input_check.READ_NETCDF('', values, commands, files)
+
+    def test_crossing_candidates_include_spin_grid_indices_and_gap(self):
+        self.create_transport_grid(n=3, bands=2)
+        commands = [0] * 22
+        commands[2], commands[3], commands[20] = 3, [7], 1
+        commands[4:7] = [1, 300, 300]
+        commands[7:10] = [3, 3, 3]
+        commands[17] = 1
+        values = [0.0] * 61
+        values[21] = 1e25
+        files = [''] * 14
+        files[2] = str(self.path)
+        files[8] = str(Path(self.tempdir.name) / 'log')
+        files[9] = str(Path(self.tempdir.name) / 'out')
+        result = input_check.READ_NETCDF('', values, commands, files)
+        candidates = np.loadtxt(files[9] + '.crossing_candidates')
+        self.assertEqual(candidates.shape, (54, 16))
+        np.testing.assert_array_equal(np.unique(candidates[:, 0]), [1, 2])
+        np.testing.assert_allclose(candidates[:, 4:7], (candidates[:, 1:4] + 0.25) / 3)
+        np.testing.assert_allclose(candidates[:, 9], 0.005, rtol=1e-10)
+        for row in candidates:
+            spin, i, j, k = row[:4].astype(int)
+            np.testing.assert_allclose(row[10:13], result[5][i, j, k, (spin - 1)*2], atol=1e-7)
+            np.testing.assert_allclose(row[13:16], result[5][i, j, k, (spin - 1)*2 + 1], atol=1e-7)
+        fits = np.loadtxt(files[9] + '.crossing_fits')
+        self.assertEqual(fits.shape, (162, 10))
+        np.testing.assert_array_equal(fits[:, 6], np.zeros(162))
+        self.assertTrue(np.isnan(fits[:, 7:]).all())
+        self.assertIn('can miss crossings between grid points', Path(files[8]).read_text())
+
+    def test_crossing_fit_report_prefers_swap_for_sampled_quadratic_crossing(self):
+        self.create_transport_grid(n=11, bands=2)
+        with Dataset(str(self.path), 'a') as ds:
+            kpoints = ds.variables['reduced_coordinates_of_kpoints'][:]
+            x = np.rint(kpoints[:, 0] * 11 - 0.25) - 5
+            first = (0.02 * x + 0.0005 * x**2) / 27.211386245988
+            second = (-0.01 * x + 0.001 * x**2) / 27.211386245988
+            bands = np.sort(np.column_stack((first, second)), axis=1)
+            ds.variables['eigenvalues'][:] = np.stack((bands, bands))
+        commands = [0] * 22
+        commands[2], commands[3], commands[20] = 3, [7], 1
+        commands[4:7] = [1, 300, 300]
+        commands[7:10] = [11, 11, 11]
+        commands[17] = 1
+        values = [0.0] * 61
+        values[21] = 1e25
+        files = [''] * 14
+        files[2] = str(self.path)
+        files[8] = str(Path(self.tempdir.name) / 'log')
+        files[9] = str(Path(self.tempdir.name) / 'out')
+        input_check.READ_NETCDF('', values, commands, files)
+        fits = np.loadtxt(files[9] + '.crossing_fits')
+        match = fits[(fits[:, 0] == 1) & (fits[:, 1] == 5) &
+                     (fits[:, 2] == 5) & (fits[:, 3] == 5) & (fits[:, 5] == 0)]
+        self.assertEqual(match.shape, (1, 10))
+        self.assertEqual(match[0, 6], 3)
+        self.assertLess(match[0, 8], 1e-12)
+        self.assertGreater(match[0, 7], 0.01)
 
 
 if __name__ == '__main__':

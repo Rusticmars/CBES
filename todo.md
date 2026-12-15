@@ -11,6 +11,10 @@ not yet covered by reproducible tests.
   transport reference. A real complete ABINIT grid has been exercised and
   compared with an independent finite-difference conductivity sum, but the
   underlying finite-difference method remains grid-dependent.
+- [ ] Develop and validate a crossing-aware velocity method. The experimental
+  quadratic-fit diagnostic suggests branch continuations, but cannot prove
+  connectivity, distinguish narrow avoided crossings, or detect all crossings
+  between k-points; transport velocities remain unchanged.
 - [ ] Develop and validate magnetic-symmetry reconstruction for irreducible
   ABINIT meshes and support for phonon data before enabling those paths.
 - [ ] Document which legacy calculation paths are supported and reject

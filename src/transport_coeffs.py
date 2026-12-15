@@ -35,6 +35,8 @@ def get_temperature(command,index):
         
     Children: None.    
     """
+    import math
+
     Tstep = command[4]
     Tmin = command[5]
     Tmax = command[6]
@@ -43,6 +45,8 @@ def get_temperature(command,index):
         raise ValueError('Temperature step count must be at least one.')
     if not 0 <= index < Tstep:
         raise IndexError('Temperature index is outside the configured sweep.')
+    if not math.isfinite(Tmin) or not math.isfinite(Tmax) or Tmin <= 0 or Tmax <= 0:
+        raise ValueError('Temperature bounds must be finite and positive.')
     if Tmin > Tmax:
         raise ValueError('Minimum temperature must not exceed maximum temperature.')
     if Tstep == 1:
@@ -52,8 +56,6 @@ def get_temperature(command,index):
     if command[17] == 1:
         return Tmin + fraction * (Tmax - Tmin)
     if command[17] == 2:
-        if Tmin <= 0 or Tmax <= 0:
-            raise ValueError('Logarithmic temperature spacing requires positive bounds.')
         return Tmin * (Tmax / Tmin) ** fraction
 
     raise ValueError('Temperature scale must be 1 (linear) or 2 (logarithmic).')
@@ -175,8 +177,9 @@ def OnsagerT(vrs,command,grid,phon_grid,tauelec,tauphon,filesin,temp,mu):
         #rotate velocities
         vecarr = np.dot(vecarr,np.transpose(tmat))
                    
-        dfelec = -beta*np.exp(beta*(En-mu))/(np.exp(beta*(En-mu))+1.0)**2.0
-                #derivative of the fermi function with respect to energy
+        # Stable form of the Fermi derivative for large |(E-mu)/kT|.
+        exp_abs = np.exp(-abs(beta*(En-mu)))
+        dfelec = -beta*exp_abs/(1.0+exp_abs)**2
 
         if np.dot(vecarr, vecarr) == 0.0:
             # Group velocity is exactly zero at this k-point -- a band
@@ -500,6 +503,11 @@ def TRANSPORT_COEFFS(vrs,command,chemT,oc0,oc1,filesin):
     outfile = filesin[9]
     
     density = vrs[21]+vrs[22]+vrs[37]
+    if command[0] in (4, 5):
+        density = vrs[21]
+        if not np.isfinite(density) or density <= 0:
+            raise ValueError('Electronic grid transport requires a finite positive '
+                             'elecden for mobility.')
     Tstep   = command[4]
     
     if command[0] != 0: 
@@ -767,6 +775,14 @@ def TRANSPORT_COEFFS(vrs,command,chemT,oc0,oc1,filesin):
         fm.Print_out(lorenzzeropt,filelorzzero,'w',6)  
         fm.Print_out(phondragpt,filephdrag,'w',6)  
         fm.Print_out(chempotpt,filechempot,'w',2) 
+
+        for suffix, tensor in (
+                ('seeb.tensor', seebecktot), ('seebzero.tensor', seebeckzero),
+                ('pelt.tensor', pelttot), ('peltzero.tensor', peltzero),
+                ('phondrag.tensor', phondrag)):
+            np.savetxt(outfile + '.' + suffix,
+                       np.column_stack((temp_array, tensor.reshape(Tstep, 9))),
+                       header='T[K] xx xy xz yx yy yz zx zy zz')
 
         fm.print_log(filesin,'comment','The thermoelectic coefficients are stored in'\
                                ' the\n output files similar to %s'\

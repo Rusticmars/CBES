@@ -127,10 +127,41 @@ elecden 1.0e19
 the GSR eigenvalues; `elecden` is in cm<sup>-3</sup>. Both spin channels are
 included when present. The calculation uses periodic central differences
 on the input grid for velocities; it does not interpolate, so grid convergence
-must be checked. Irreducible meshes, band paths, spinor calculations, phonon
-inputs, density-based chemical potentials, and first-order coupling are not
+must be checked. For multiple bands, `out.crossing_candidates` lists adjacent
+bands within 0.01 eV of one another and within the transport energy window.
+It contains spin (1-based), grid indices (0-based), reduced k-point coordinates,
+band indices (1-based), the energy gap in eV, and each band's Cartesian
+finite-difference velocity in m/s. These are candidates, not proven crossings;
+crossings between points may be missed. Energy-only finite differences can give
+wrong velocities at crossings. A denser *source calculation* or independent
+velocity data is needed to assess ambiguity; interpolation alone cannot recover
+missing information.
+
+`out.crossing_fits` reports an experimental branch-continuation preference for
+each candidate and each grid axis. Four energy samples on each side are fit
+independently to quadratics in grid-step displacement; the energy and slope
+at the candidate are compared for unchanged and exchanged band indices. The
+slopes are derived from the same energies, not independent velocity data.
+Columns are `spin i j k band1 axis status same_cost_eV swap_cost_eV
+fit_error_eV`, with axis 0, 1, 2 and zero-based grid indices. Spin and band
+indices are 1-based. Status 0 means fewer than nine points along the axis;
+1 means ambiguous; 2 and 3 indicate a preference for unchanged or exchanged
+indices. The costs combine energy and slope mismatch over one grid step;
+the ambiguity threshold is heuristic, not a statistical confidence interval.
+The fits use periodic neighbors, and neither change transport velocities nor
+establish whether a crossing is true or avoided. Nearby third bands, other
+crossings in the fit window, or coarse sampling can invalidate a preference.
+
+Irreducible meshes, band paths, spinor calculations, phonon inputs,
+density-based chemical potentials, and first-order coupling are not
 supported in this mode. Only zeroth-order electronic transport outputs are
 meaningful. Phonon netCDF import has not been validated.
+
+Mobility is calculated from the user-supplied positive `elecden`, not a density
+derived from the bands. The existing six-component output files retain their
+format; `.seeb.tensor`, `.seebzero.tensor`, `.pelt.tensor`, `.peltzero.tensor`
+and `.phondrag.tensor` additionally contain all nine tensor components in row
+order after the temperature.
 
 ## Citing
 

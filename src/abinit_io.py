@@ -8,6 +8,43 @@ from typing import Optional
 import numpy as np
 
 
+def crossing_branch_fit(bands, index):
+    """Compare one-sided quadratic continuations in eV per grid step.
+
+    Returns (status, same_cost, swap_cost, fit_error). Status 0 means the
+    axis is too short, 1 means ambiguous, 2 prefers unchanged band indices,
+    and 3 prefers exchanged indices. Costs are RMS energy-and-slope mismatch
+    in eV, with slope measured over one grid step.
+    """
+    bands = np.asarray(bands, dtype=float)
+    if bands.ndim != 2 or bands.shape[1] != 2:
+        raise ValueError('Expected a k-point line with two bands.')
+    if not 0 <= index < len(bands) or not np.isfinite(bands).all():
+        raise ValueError('Invalid band line or crossing index.')
+    if len(bands) < 9:
+        return 0, np.nan, np.nan, np.nan
+
+    offsets = np.array([-4, -3, -2, -1, 1, 2, 3, 4])
+    samples = bands[(index + offsets) % len(bands)]
+    fits = []
+    residuals = []
+    for x, y in ((offsets[:4], samples[:4]), (offsets[4:], samples[4:])):
+        design = np.column_stack((np.ones(4), x, x * x))
+        coeff, _, _, _ = np.linalg.lstsq(design, y, rcond=None)
+        fits.append(coeff)
+        residuals.append(y - design @ coeff)
+    left, right = fits
+    same = np.sqrt(np.mean((left[:2] - right[:2]) ** 2))
+    swapped = np.sqrt(np.mean((left[:2] - right[:2, ::-1]) ** 2))
+    error = np.sqrt(np.mean(np.concatenate(residuals, axis=0) ** 2))
+    difference = abs(same - swapped)
+    if difference <= max(0.2 * max(same, swapped), 3 * error, 1e-10):
+        status = 1
+    else:
+        status = 2 if same < swapped else 3
+    return status, same, swapped, error
+
+
 @dataclass(frozen=True)
 class AbinitElectronData:
     """Electronic data in ABINIT units; absent file metadata is None."""

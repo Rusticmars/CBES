@@ -1424,7 +1424,7 @@ def READ_NETCDF(filein, vrs, commands, filenames):
     import numpy as np
     import scipy.constants as sc
     import file_manager as fm
-    from abinit_io import read_abinit_electrons
+    from abinit_io import crossing_branch_fit, read_abinit_electrons
 
     if commands[2] != 3:
         raise ValueError('tycalc 4 requires tyeng 3 and an ABINIT GSR file.')
@@ -1433,6 +1433,8 @@ def READ_NETCDF(filein, vrs, commands, filenames):
                          'phonon inputs are not supported.')
     if commands[21] != 0 or commands[3] != [7] or commands[20] != 1:
         raise ValueError('tycalc 4 requires tycpl 0, tyerlax 1 7 and chempottype 1.')
+    if not np.isfinite(vrs[21]) or vrs[21] <= 0:
+        raise ValueError('tycalc 4 requires a finite positive elecden for mobility.')
     data = read_abinit_electrons(filenames[2])
     if data.primitive_vectors_bohr is None or data.kpoint_weights is None:
         raise ValueError('tycalc 4 requires a GSR file with lattice and k-point weights.')
@@ -1478,6 +1480,49 @@ def READ_NETCDF(filein, vrs, commands, filenames):
     reciprocal = 2 * np.pi * np.linalg.inv(lattice_ang).T
     commands[10] = 'general'
     result = _electron_grid_transport(vrs, commands, filenames, grid, reciprocal, lattice_ang)
+    if nband > 1:
+        from transport_coeffs import get_temperature
+
+        get_temperature(commands, 0)
+        window_ha = 15 * sc.k * max(commands[6], 10.0) / sc.physical_constants['Hartree energy'][0]
+        mu_ha = vrs[52] / sc.physical_constants['Hartree energy'][0]
+        gaps = np.abs(np.diff(ordered, axis=-1))
+        near_mu = ((np.abs(ordered[:, :, :-1] - mu_ha) <= window_ha)
+                   | (np.abs(ordered[:, :, 1:] - mu_ha) <= window_ha))
+        candidates = np.argwhere((gaps <= 0.01 / 27.211386245988) & near_mu)
+        velocities = result[5].reshape((nkpt, eigs.shape[0] * nband, 3))
+        rows = np.empty((len(candidates), 16))
+        fits = np.empty((len(candidates) * 3, 10))
+        for i, (spin, point, band) in enumerate(candidates):
+            ijk = np.unravel_index(point, shape)
+            rows[i] = [spin + 1, *ijk, *(axes[j][ijk[j]] for j in range(3)),
+                       band + 1, band + 2, gaps[spin, point, band] * 27.211386245988,
+                       *velocities[point, spin * nband + band],
+                       *velocities[point, spin * nband + band + 1]]
+            for axis in range(3):
+                selector = [spin, *ijk, slice(band, band + 2)]
+                selector[axis + 1] = slice(None)
+                line = grid[tuple(selector)] * 27.211386245988
+                status, same, swapped, error = crossing_branch_fit(line, ijk[axis])
+                fits[3 * i + axis] = [spin + 1, *ijk, band + 1, axis,
+                                      status, same, swapped, error]
+        np.savetxt(filenames[9] + '.crossing_candidates', rows,
+                   header='spin i j k k1 k2 k3 band1 band2 gap_eV v1x v1y v1z v2x v2y v2z '
+                          '(spin/band indices 1-based, grid indices 0-based, k reduced)',
+                   fmt=['%d', '%d', '%d', '%d', '%.12e', '%.12e', '%.12e',
+                        '%d', '%d', '%.12e', '%.12e', '%.12e', '%.12e',
+                        '%.12e', '%.12e', '%.12e'])
+        np.savetxt(filenames[9] + '.crossing_fits', fits,
+                   header='spin i j k band1 axis status same_cost_eV swap_cost_eV fit_error_eV; '
+                          'status 0=insufficient 1=ambiguous 2=prefer_same 3=prefer_swap; '
+                          'axis and grid indices are 0-based',
+                   fmt=['%d'] * 7 + ['%.12e'] * 3)
+        warning = ('Eigenvalue-only finite differences can be unreliable near band '
+                   'crossings; %d candidate(s) within 0.01 eV are listed in %s. '
+                   'The diagnostic can miss crossings between grid points.'
+                   % (len(candidates), filenames[9] + '.crossing_candidates'))
+        fm.print_log(filenames, 'warning', warning)
+        print('WARNING:', warning)
     kpoints = np.stack(np.meshgrid(*axes, indexing='ij'), axis=-1).reshape(-1, 3)
     fm.print_log(filenames, '', 'Loaded a complete ABINIT grid; velocities use periodic '
                  'central differences, without interpolation.')
