@@ -5,10 +5,14 @@ not yet covered by reproducible tests.
 
 ## P0 — Validate external-data workflows
 
-- [ ] Run `tycalc=3` and `tycalc=4` against representative Materials Project and
-  ABINIT/netCDF data. Current tests exercise the main-program dispatch with
-  synthetic reader results, but do not validate API access, file parsing, or
-  interpolation against real source data.
+- [ ] Run `tycalc=3` against representative Materials Project data; API access,
+  parsing, and interpolation are not validated.
+- [ ] Check `tycalc=4` grid convergence and validate against an external
+  transport reference. A real complete ABINIT grid has been exercised and
+  compared with an independent finite-difference conductivity sum, but the
+  underlying finite-difference method remains grid-dependent.
+- [ ] Develop and validate magnetic-symmetry reconstruction for irreducible
+  ABINIT meshes and support for phonon data before enabling those paths.
 - [ ] Document which legacy calculation paths are supported and reject
   incomplete combinations clearly.
 

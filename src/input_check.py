@@ -270,6 +270,7 @@ def PRINT_VARCHECK(commands,vrs,filenameinput):
     """    
     #The following information is required from the python distribution
     import sys
+    import math
     import file_manager as fm
         
     #check out each command called by the user and check if the correct input 
@@ -489,10 +490,9 @@ def PRINT_VARCHECK(commands,vrs,filenameinput):
                                        'relaxation due to electron-'\
                                        'polarized acoustic mode scattering.'%c) 
         elif choice == 7:
-            if vrs[57] == 1E-14:
-                fm.print_log(filenameinput,'warning','Input variable tauconst not set '\
-                                       '(still at its default placeholder value). Please '\
-                                       'set tauconst explicitly (seconds) in the input file.')
+            if not math.isfinite(vrs[57]) or vrs[57] <= 0:
+                fm.print_log(filenameinput,'warning','Input variable tauconst must '\
+                                       'be explicitly set to a finite positive value in seconds.')
                 print("WARNING: program aborting in print_varcheck().  See log file.")
                 sys.exit()
             else:
@@ -664,7 +664,7 @@ def PRINT_VARCHECK(commands,vrs,filenameinput):
     Determine command[15] messages and error messages
                      Controls calculation of phonon energy
     """
-    if commands[15] == 0 and commands[0] != 5:
+    if commands[15] == 0 and commands[0] not in (4, 5):
         fm.print_log(filenameinput,'warning','Phonon energy calculation set to zero.')
         print('WARNING: Program aborting since phonon energy not calculated.')
         sys.exit()
@@ -687,11 +687,11 @@ def PRINT_VARCHECK(commands,vrs,filenameinput):
     Determine command[18] messages and error messages
                      Controls band gap temperature dependence
     """
-    if tycalc_mode != 'fermi_surface' and commands[18] == 0:
+    if tycalc_mode not in ('fermi_surface', 'netcdf') and commands[18] == 0:
         fm.print_log(filenameinput,'warning','Energy gap temperature dependence set to zero.')
         print('WARNING: Program abort since Energy gap temperature dependence set to zero.')
         sys.exit()
-    elif tycalc_mode != 'fermi_surface' and commands[18] == 1:
+    elif tycalc_mode not in ('fermi_surface', 'netcdf') and commands[18] == 1:
         if vrs[4] == 1 or vrs[17] == 100 or vrs[45] == 0:
             fm.print_log(filenameinput,'warning','Input variables enggap, valpha, or '\
                              'vbeta not set.\n Please correct this.')
@@ -700,7 +700,7 @@ def PRINT_VARCHECK(commands,vrs,filenameinput):
         else:
             fm.print_log(filenameinput,'','Energy gap temperature dependence set to the '\
                                      'vashi equation.')
-    elif tycalc_mode != 'fermi_surface' and commands[18] == 2:
+    elif tycalc_mode not in ('fermi_surface', 'netcdf') and commands[18] == 2:
         if vrs[46] == 0 or vrs[47] == 0 or vrs[4] == 1:
             fm.print_log(filenameinput,'warning','Input variables sdonnel, avgdonnel, or '\
                              'enggap not set.\n Please correct this.')
@@ -709,7 +709,7 @@ def PRINT_VARCHECK(commands,vrs,filenameinput):
         else:
             fm.print_log(filenameinput,'','Energy gap temperature dependence set to the '\
                                      'ODonnell and Chen equation.')
-    elif tycalc_mode != 'fermi_surface' and commands[18] == 3:
+    elif tycalc_mode not in ('fermi_surface', 'netcdf') and commands[18] == 3:
         if vrs[4] == 1 or vrs[48] == 0 or vrs[49] == 0 or vrs[50] == 0:
             fm.print_log(filenameinput,'warning','Input variables enggap, alpha, egapp, or '\
                              'compress not set.\n Please correct this.')
@@ -855,7 +855,7 @@ def READ_INPUT(filein):
                    0.0,    #54-Default value of the number of electrons
                    5.0,    #55-Default value of lpfrac
                    3.0,    #56-Default value of engwind
-                   1E-14,  #57-Default value of tauconst (constant relaxation
+                   0.0,    #57-Default value of tauconst (constant relaxation
                            #   time, seconds; tyerlax choice 7)
                    0.0,    #58-Precomputed unit cell volume (m^3), used only
                            #   by primlat='general' (see get_lattice()) --
@@ -1419,7 +1419,72 @@ def READ_JSON(filein,vrs,commands,filenames):
                                 
     return vrs,commands,filenames,kptfull,elecengout,elecvecout,nband,phonengout,phonvecout,qband
         
-def READ_NETCDF(filein,vrs,commands,filenames):
+def READ_NETCDF(filein, vrs, commands, filenames):
+    """Load a complete ABINIT electronic grid for zeroth-order transport."""
+    import numpy as np
+    import scipy.constants as sc
+    import file_manager as fm
+    from abinit_io import read_abinit_electrons
+
+    if commands[2] != 3:
+        raise ValueError('tycalc 4 requires tyeng 3 and an ABINIT GSR file.')
+    if commands[15] != 0 or commands[14] not in (0, []):
+        raise ValueError('tycalc 4 currently supports electronic transport only; '
+                         'phonon inputs are not supported.')
+    if commands[21] != 0 or commands[3] != [7] or commands[20] != 1:
+        raise ValueError('tycalc 4 requires tycpl 0, tyerlax 1 7 and chempottype 1.')
+    data = read_abinit_electrons(filenames[2])
+    if data.primitive_vectors_bohr is None or data.kpoint_weights is None:
+        raise ValueError('tycalc 4 requires a GSR file with lattice and k-point weights.')
+    if data.spinor_components != 1:
+        raise ValueError('tycalc 4 requires collinear, non-spinor electronic data.')
+    if np.ma.count_masked(data.band_counts) or not np.all(data.band_counts == data.band_counts[0, 0]):
+        raise ValueError('tycalc 4 requires a known, uniform band count for all k-points and spins.')
+    shape = tuple(commands[7:10])
+    if any(n < 3 for n in shape):
+        raise ValueError('tycalc 4 requires kgrdsz of at least 3 in each direction.')
+    nkpt = int(np.prod(shape))
+    if len(data.kpoints_reduced) != nkpt:
+        raise ValueError('tycalc 4 requires a complete uniform k-point grid matching kgrdsz; '
+                         'irreducible meshes and band paths are not supported.')
+    if not np.allclose(data.kpoint_weights, 1.0 / nkpt, rtol=1e-6, atol=1e-10):
+        raise ValueError('tycalc 4 requires uniform normalized k-point weights.')
+    frac = np.mod(data.kpoints_reduced, 1.0)
+    frac[np.isclose(frac, 1.0, atol=1e-8, rtol=0)] = 0.0
+    indices = []
+    axes = []
+    for axis, n in enumerate(shape):
+        start = np.min(frac[:, axis])
+        indices_axis = np.rint((frac[:, axis] - start) * n).astype(int)
+        if (np.any(indices_axis < 0) or np.any(indices_axis >= n)
+                or not np.allclose(frac[:, axis], start + indices_axis / n,
+                                   atol=1e-7, rtol=0)):
+            raise ValueError('tycalc 4 requires an evenly spaced periodic k-point grid.')
+        indices.append(indices_axis)
+        axes.append(start + np.arange(n) / n)
+    flat = np.ravel_multi_index(tuple(indices), shape)
+    if len(np.unique(flat)) != nkpt:
+        raise ValueError('tycalc 4 requires a complete grid without duplicate k-points.')
+    nband = int(data.band_counts[0, 0])
+    eigs = data.eigenvalues_ha[:, :, :nband]
+    if not np.isfinite(eigs).all():
+        raise ValueError('tycalc 4 requires finite electronic eigenvalues.')
+    ordered = np.empty_like(eigs)
+    ordered[:, flat, :] = eigs
+    grid = ordered.reshape((eigs.shape[0],) + shape + (nband,))
+    lattice_ang = data.primitive_vectors_bohr * (sc.physical_constants['Bohr radius'][0] / sc.angstrom)
+    if np.linalg.matrix_rank(lattice_ang) != 3:
+        raise ValueError('tycalc 4 requires a non-singular primitive lattice.')
+    reciprocal = 2 * np.pi * np.linalg.inv(lattice_ang).T
+    commands[10] = 'general'
+    result = _electron_grid_transport(vrs, commands, filenames, grid, reciprocal, lattice_ang)
+    kpoints = np.stack(np.meshgrid(*axes, indexing='ij'), axis=-1).reshape(-1, 3)
+    fm.print_log(filenames, '', 'Loaded a complete ABINIT grid; velocities use periodic '
+                 'central differences, without interpolation.')
+    return result[:3] + (kpoints,) + result[4:]
+
+
+def _READ_NETCDF_LEGACY(filein,vrs,commands,filenames):
     """
     Author: Nicholas Pike
     Email : Nicholas.pike@ulg.ac.be
@@ -1705,17 +1770,27 @@ def READ_FERMI_SURFACE_GRID(filein,vrs,commands,filenames):
     import scipy.constants as sc
     import file_manager as fm
 
-    hbar    = sc.hbar
-    ev_to_j = sc.eV
-    ha_to_ev = 27.211386245988  # Hartree -> eV (CODATA)
-    ang_to_m = sc.angstrom
-
     npz_path = filenames[5]
     fm.print_log(filenames,'',f'Reading Fermi_surface eigenvalue grid from {npz_path}...\n')
     with np.load(npz_path) as data:
         eigenvalues_ha = data['eigenvalues_ha']              # (nspin,Nx,Ny,Nz,nband)
         recip_ang_inv  = data['reciprocal_lattice_ang_inv']  # (3,3), 1/Angstrom
         real_lattice_ang = data['real_lattice_ang']          # (3,3), Angstrom
+    return _electron_grid_transport(vrs, commands, filenames, eigenvalues_ha,
+                                    recip_ang_inv, real_lattice_ang)
+
+
+def _electron_grid_transport(vrs, commands, filenames, eigenvalues_ha,
+                             recip_ang_inv, real_lattice_ang):
+    """Convert a complete periodic electron grid to CBES transport arrays."""
+    import numpy as np
+    import scipy.constants as sc
+    import file_manager as fm
+
+    hbar = sc.hbar
+    ev_to_j = sc.eV
+    ha_to_ev = 27.211386245988
+    ang_to_m = sc.angstrom
     if eigenvalues_ha.ndim != 5 or eigenvalues_ha.shape[0] not in (1, 2):
         raise ValueError(
             'Fermi-surface eigenvalues must have shape (1 or 2, Nx, Ny, Nz, nband).'
@@ -1750,6 +1825,7 @@ def READ_FERMI_SURFACE_GRID(filein,vrs,commands,filenames):
         vrs[59] = 1.0
     else:
         energy_grid_ha = eigenvalues_ha[0]  # (Nx,Ny,Nz,nband)
+        vrs[59] = 2.0
     nband = energy_grid_ha.shape[-1]
     commands[14] = []
     commands[15] = 0

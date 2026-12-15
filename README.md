@@ -73,9 +73,64 @@ phonon-drag outputs are not calculated from this data.
 The example input files in `Input_files` demonstrate model-based workflows.
 `tycalc 1` and `tycalc 2` use the model temperature-sweep path; the
 zeroth/first Onsager correction is selected separately with `tycpl`.
-`tycalc 3` reads Materials Project JSON data, and `tycalc 4` reads ABINIT
-netCDF data. Consult the input examples and source comments for their options
-and data requirements; some legacy paths still need validation.
+`tycalc 3` uses Materials Project data; that legacy path still needs validation.
+`tycalc 4` reads a full ABINIT electronic grid as described below.
+
+## Importing ABINIT electronic data
+
+The standalone `abinit_io` reader imports ABINIT electronic `GSR.nc` and
+`EIG.nc` files. Install the optional dependency with
+`python -m pip install netCDF4`. From the repository root:
+
+```python
+from src.abinit_io import read_abinit_electrons
+
+data = read_abinit_electrons("path/to/abinito_DS1_GSR.nc")
+print(data.eigenvalues_ha.shape)  # (spin, k-point, band)
+print(data.kpoints_reduced.shape)
+```
+
+Energies and the Fermi energy are in Hartree; primitive lattice vectors,
+when present, are in Bohr. Spin channels remain separate. Band counts are a
+masked array: a masked entry means the file did not supply a count and the
+valid bands at that spin and k-point are unknown. EIG files do not contain
+the structure or k-point weights needed for transport. On Windows, UNC paths
+are loaded into memory in full because the netCDF/HDF5 library may not open
+them directly.
+
+### Electronic transport from an ABINIT grid (tycalc 4)
+
+Use a `GSR.nc` file containing a **complete, uniform** Brillouin-zone grid
+with equal normalized weights, a known uniform band count, and collinear
+non-spinor data. Set `kgrdsz` to the input grid dimensions (at least three
+points per direction). For example:
+
+```text
+tycalc 4
+tykpt 1
+tyeng 3
+gsnetcdf path/to/abinito_DS1_GSR.nc
+kgrdsz 6 6 6
+tyerlax 1 7
+tauconst 1.0e-14
+chempottype 1
+fixedchem 0.0
+tycpl 0
+tstep 1
+tmin 300
+tmax 300
+tempscale 1
+elecden 1.0e19
+```
+
+`fixedchem` is an absolute energy in eV, in the same energy reference as
+the GSR eigenvalues; `elecden` is in cm<sup>-3</sup>. Both spin channels are
+included when present. The calculation uses periodic central differences
+on the input grid for velocities; it does not interpolate, so grid convergence
+must be checked. Irreducible meshes, band paths, spinor calculations, phonon
+inputs, density-based chemical potentials, and first-order coupling are not
+supported in this mode. Only zeroth-order electronic transport outputs are
+meaningful. Phonon netCDF import has not been validated.
 
 ## Citing
 
