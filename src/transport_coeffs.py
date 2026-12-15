@@ -35,18 +35,28 @@ def get_temperature(command,index):
         
     Children: None.    
     """
-    Tstep   = command[4]
-    Tmin    = command[5]
-    Tmax    = command[6]
-    temp = 0.0
+    Tstep = command[4]
+    Tmin = command[5]
+    Tmax = command[6]
+
+    if Tstep < 1:
+        raise ValueError('Temperature step count must be at least one.')
+    if not 0 <= index < Tstep:
+        raise IndexError('Temperature index is outside the configured sweep.')
+    if Tmin > Tmax:
+        raise ValueError('Minimum temperature must not exceed maximum temperature.')
+    if Tstep == 1:
+        return Tmin
+
+    fraction = float(index) / float(Tstep - 1)
     if command[17] == 1:
-        #linear temperature spacing
-        temp = Tmin+float(index)*(Tmax-Tmin)/Tstep
-    elif command[17] == 2:
-        #log spacing of the temperature
-        temp = Tmin+Tmax**(float(index)/(Tstep-1.0))
-    
-    return temp
+        return Tmin + fraction * (Tmax - Tmin)
+    if command[17] == 2:
+        if Tmin <= 0 or Tmax <= 0:
+            raise ValueError('Logarithmic temperature spacing requires positive bounds.')
+        return Tmin * (Tmax / Tmin) ** fraction
+
+    raise ValueError('Temperature scale must be 1 (linear) or 2 (logarithmic).')
     
 def get_energy_gap(vrs,command,temp):
     """

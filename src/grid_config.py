@@ -315,6 +315,10 @@ def PHON_GRID_CONFIGT(vrs,command,qpoint,omenergy,vecq,qbands,filesin):
     import scipy.constants as sc
     import file_manager as fm
     hbar = sc.hbar
+
+    if qbands == 0:
+        fm.print_log(filesin,'','No phonon data supplied; using an empty phonon grid.')
+        return np.zeros(shape=(0,11))
     
     N1      = command[7] 
     N2      = command[8]

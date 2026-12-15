@@ -664,7 +664,7 @@ def PRINT_VARCHECK(commands,vrs,filenameinput):
     Determine command[15] messages and error messages
                      Controls calculation of phonon energy
     """
-    if commands[15] == 0:
+    if commands[15] == 0 and commands[0] != 5:
         fm.print_log(filenameinput,'warning','Phonon energy calculation set to zero.')
         print('WARNING: Program aborting since phonon energy not calculated.')
         sys.exit()
@@ -687,11 +687,11 @@ def PRINT_VARCHECK(commands,vrs,filenameinput):
     Determine command[18] messages and error messages
                      Controls band gap temperature dependence
     """
-    if commands[18] == 0:
+    if tycalc_mode != 'fermi_surface' and commands[18] == 0:
         fm.print_log(filenameinput,'warning','Energy gap temperature dependence set to zero.')
         print('WARNING: Program abort since Energy gap temperature dependence set to zero.')
         sys.exit()
-    elif commands[18] == 1:
+    elif tycalc_mode != 'fermi_surface' and commands[18] == 1:
         if vrs[4] == 1 or vrs[17] == 100 or vrs[45] == 0:
             fm.print_log(filenameinput,'warning','Input variables enggap, valpha, or '\
                              'vbeta not set.\n Please correct this.')
@@ -700,7 +700,7 @@ def PRINT_VARCHECK(commands,vrs,filenameinput):
         else:
             fm.print_log(filenameinput,'','Energy gap temperature dependence set to the '\
                                      'vashi equation.')
-    elif commands[18] == 2:
+    elif tycalc_mode != 'fermi_surface' and commands[18] == 2:
         if vrs[46] == 0 or vrs[47] == 0 or vrs[4] == 1:
             fm.print_log(filenameinput,'warning','Input variables sdonnel, avgdonnel, or '\
                              'enggap not set.\n Please correct this.')
@@ -709,7 +709,7 @@ def PRINT_VARCHECK(commands,vrs,filenameinput):
         else:
             fm.print_log(filenameinput,'','Energy gap temperature dependence set to the '\
                                      'ODonnell and Chen equation.')
-    elif commands[18] == 3:
+    elif tycalc_mode != 'fermi_surface' and commands[18] == 3:
         if vrs[4] == 1 or vrs[48] == 0 or vrs[49] == 0 or vrs[50] == 0:
             fm.print_log(filenameinput,'warning','Input variables enggap, alpha, egapp, or '\
                              'compress not set.\n Please correct this.')
@@ -721,6 +721,11 @@ def PRINT_VARCHECK(commands,vrs,filenameinput):
     """
     Determine command[21] which controls the coupling between the electrons and phonons
     """
+    if tycalc_mode == 'fermi_surface' and commands[21] != 0:
+        fm.print_log(filenameinput,'warning','tycalc=5 supports tycpl 0 only '\
+                     'because this input mode has no phonon data.')
+        sys.exit()
+
     if commands[21] == 0: 
         fm.print_log(filenameinput,'','The user supplied input file contains the flag tycpl.'\
                         '\n This indicates you wish to calculate the transport'\
@@ -742,6 +747,12 @@ def PRINT_VARCHECK(commands,vrs,filenameinput):
             fm.print_log(filenameinput,'','For calculations with electron-phonon'\
                          ' interaction you must include the electron-phonon flag'\
                          ' tyerlax 5. Please correct this.')
+            sys.exit()
+
+    if tycalc_mode == 'fermi_surface':
+        if commands[3] != [7]:
+            fm.print_log(filenameinput,'warning','tycalc=5 requires tyerlax 7 '\
+                         '(constant relaxation time).')
             sys.exit()
             
     #ends warnings and messages
@@ -927,7 +938,9 @@ def READ_INPUT(filein):
     else:
         fm.print_log(filenameinput,'',"Input file located.  Reading input file.")
 
-        for line in open(filein):
+        with open(filein) as input_file:
+            input_lines = input_file.readlines()
+        for line in input_lines:
             li=line.strip('\n')        #Removes any newline command
             if not li.startswith("#"): #Checks if the line does not start with a # 
                                        #character
@@ -1699,11 +1712,28 @@ def READ_FERMI_SURFACE_GRID(filein,vrs,commands,filenames):
 
     npz_path = filenames[5]
     fm.print_log(filenames,'',f'Reading Fermi_surface eigenvalue grid from {npz_path}...\n')
-    data = np.load(npz_path)
-
-    eigenvalues_ha = data['eigenvalues_ha']              # (nspin,Nx,Ny,Nz,nband)
-    recip_ang_inv  = data['reciprocal_lattice_ang_inv']  # (3,3), 1/Angstrom
-    real_lattice_ang = data['real_lattice_ang']          # (3,3), Angstrom
+    with np.load(npz_path) as data:
+        eigenvalues_ha = data['eigenvalues_ha']              # (nspin,Nx,Ny,Nz,nband)
+        recip_ang_inv  = data['reciprocal_lattice_ang_inv']  # (3,3), 1/Angstrom
+        real_lattice_ang = data['real_lattice_ang']          # (3,3), Angstrom
+    if eigenvalues_ha.ndim != 5 or eigenvalues_ha.shape[0] not in (1, 2):
+        raise ValueError(
+            'Fermi-surface eigenvalues must have shape (1 or 2, Nx, Ny, Nz, nband).'
+        )
+    if min(eigenvalues_ha.shape[1:]) < 1:
+        raise ValueError('Fermi-surface grid dimensions and band count must be non-zero.')
+    if recip_ang_inv.shape != (3, 3) or real_lattice_ang.shape != (3, 3):
+        raise ValueError('Fermi-surface lattice matrices must both have shape (3, 3).')
+    if not np.all(np.isfinite(eigenvalues_ha)) or not np.all(np.isfinite(recip_ang_inv)) \
+            or not np.all(np.isfinite(real_lattice_ang)):
+        raise ValueError('Fermi-surface grid and lattice data must be finite.')
+    if np.linalg.matrix_rank(recip_ang_inv) < 3 \
+            or np.linalg.matrix_rank(real_lattice_ang) < 3:
+        raise ValueError('Fermi-surface lattice matrices must be non-singular.')
+    nx,ny,nz,nband = eigenvalues_ha.shape[1:]
+    if commands[7:10] != [nx, ny, nz]:
+        raise ValueError('kgrdsz must match the Fermi-surface grid dimensions '
+                         f'({nx}, {ny}, {nz}).')
 
     # Precompute the real cell volume (m^3) for get_lattice()'s
     # primlat='general' branch -- bypasses the fixed cubic/fcc/bcc/diamond/
@@ -1720,7 +1750,9 @@ def READ_FERMI_SURFACE_GRID(filein,vrs,commands,filenames):
         vrs[59] = 1.0
     else:
         energy_grid_ha = eigenvalues_ha[0]  # (Nx,Ny,Nz,nband)
-    nx,ny,nz,nband = energy_grid_ha.shape
+    nband = energy_grid_ha.shape[-1]
+    commands[14] = []
+    commands[15] = 0
 
     energy_grid_j = energy_grid_ha*ha_to_ev*ev_to_j
 

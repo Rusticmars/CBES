@@ -71,7 +71,10 @@ def GET_ENERGY_CALCS(vrs,command,kpt,filesin):
         
         engy,vec,nbands = ENERGY_CALC(vrs,command,kpt,filesin)
         
-    elif command[15] != 2 and command[15] != 4:
+    else:
+        engy = vec = nbands = None
+
+    if command[15] != 2 and command[15] != 4:
         #This means data is not read in by a netcdf file or from materials project for phonons
         #Therefore phonon energies and velocities must be calculated by the program
         fm.print_log(filesin,'','Phonon energies calculated using a model system.\n')
@@ -79,30 +82,10 @@ def GET_ENERGY_CALCS(vrs,command,kpt,filesin):
                 
         omenergy,pvec,qbands = PHON_ENERGY_CALC(vrs,command,kpt,filesin)
                
-    elif command[2] == 3:
-        #This means data should be read from a netcdf file
-        #therefore, electron energies taken from a netcdf file
-        engy   = None
-        vec    = None
-        nbands = None
-           
-    elif command[2] == 6:
-        #This means data should be read from materials project
-        #therefore, electron energies taken from materials project
-        engy   = None
-        vec    = None
-        nbands = None
+    else:
+        omenergy = pvec = qbands = None
 
-        
-    elif command[15] == 4:
-        #this means data should be read from materials project
-        #therefore, phonon energies taken from materials project
-        omenergy  = None
-        pvec      = None
-        qbands    = None
-
-    elif command[2] >= 7 or command[15] >= 5:
-        #program should never get here
+    if command[2] >= 7 or command[15] >= 5:
         fm.print_log(filesin,'WARNING','Program could not decide how to calculate the\n electron and phonon energies.')
     
     #debugg
@@ -906,8 +889,8 @@ def PHON_ENERGY_CALC(vrs,command,kpt,filesin):
     
     elif command[15]  == 3:
         #constant energy and velocity calculation for phonon energies
-        phonengy,qbands = constphonenergy(vrs,kpt)
-        phonvel         = constphonvec(vrs,kpt,qbands)
+        phonengy,qbands = constphonenergy(vrs,command,kpt)
+        phonvel         = constphonvec(vrs,command,kpt,qbands)
         
     #elif command[15] == 4 : case handeled by parent function for materials project data
         
@@ -1054,7 +1037,7 @@ def veckdotp(vrs,command,engy,nbands):
 
     return vec
 
-def constphonenergy(vrs,kpt):
+def constphonenergy(vrs,command,kpt):
     """
     Author: Nicholas Pike 
     Email:  Nicholas.pike@ulg.ac.be
@@ -1078,15 +1061,14 @@ def constphonenergy(vrs,kpt):
     
     qbands = 3    
     
-    phonenergy = np.empty(shape=(len(kpt),qbands))
-    for i in range(len(kpt)):
-        phonenergy[i][0] = 3.0144E13  # 160 cm^-1
-        phonenergy[i][1] = 8.459E13   # 449 cm^-1
-        phonenergy[i][2] = 1.50154E14 # 797 cm^-1
+    phonenergy = np.empty(shape=(command[7],command[8],command[9],qbands))
+    phonenergy[:,:,:,0] = 3.0144E13  # 160 cm^-1
+    phonenergy[:,:,:,1] = 8.459E13   # 449 cm^-1
+    phonenergy[:,:,:,2] = 1.50154E14 # 797 cm^-1
     
     return phonenergy, qbands
 
-def constphonvec(vrs,kpt,qbands):
+def constphonvec(vrs,command,kpt,qbands):
     """
     Author: Nicholas Pike 
     Email:  Nicholas.pike@ulg.ac.be
@@ -1107,7 +1089,7 @@ def constphonvec(vrs,kpt,qbands):
     #The following information is required from the python distribution
     import numpy as np
     
-    vec = np.zeros(shape=(len(kpt),3,qbands))
+    vec = np.zeros(shape=(command[7],command[8],command[9],qbands,3))
 
     return vec   
     
